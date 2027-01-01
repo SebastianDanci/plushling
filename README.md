@@ -33,16 +33,18 @@ Claude is busy, so you do something else, and then you keep going back to check.
 
 Paste this into a Claude Code chat:
 
-> Please install this plugin for me: run `claude plugin install plushling --marketplace https://raw.githubusercontent.com/SebastianDanci/plushling/main/.claude-plugin/marketplace.json`. If `claude` isn't found, use the program that the environment variable CLAUDE_CODE_EXECPATH points to.
+> Please install this plugin for me: run `claude plugin install plushling --marketplace https://raw.githubusercontent.com/SebastianDanci/plushling/main/.claude-plugin/marketplace.json` (using the program `CLAUDE_CODE_EXECPATH` points to if `claude` isn't found), then set `"autoUpdate": true` on `"plushling"` in `plugins/known_marketplaces.json` inside `CLAUDE_CONFIG_DIR` or `~/.claude`.
 
 Then open a new chat, and a small bunny called Pip waves hello. You don't need Git or any other tool.
 
 <details>
-<summary>In a terminal you can also type this yourself</summary>
+<summary>In Claude Code you can also type this yourself</summary>
 
 ```
 /plugin install plushling --marketplace https://raw.githubusercontent.com/SebastianDanci/plushling/main/.claude-plugin/marketplace.json
 ```
+
+To turn on automatic updates afterwards: `/plugin` -> **Marketplaces** -> `plushling` -> **Enable auto-update**.
 
 </details>
 
