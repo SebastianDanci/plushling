@@ -101,7 +101,7 @@ The folder `.plushling` in your home folder holds your pets (`pets`), what they 
 - You answer and approve in Claude itself, not on the pet.
 - The program is new and has no paid signature. If Windows' Smart App Control is switched on, it may block it.
 
-**Update:** ask Claude to run `claude plugin update plushling@plushling`.
+**Update:** ask Claude to run `claude plugin marketplace update plushling` and `claude plugin update plushling@plushling` (using the program CLAUDE_CODE_EXECPATH points to if `claude` isn't found), then open a new chat.
 
 **Remove:** right-click the pet > **Turn off**. Then ask Claude to run `claude plugin uninstall plushling@plushling`, and delete the folder `.plushling` if you don't want to keep your pets.
 

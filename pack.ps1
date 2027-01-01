@@ -13,6 +13,8 @@ Add-Type -AssemblyName System.Drawing, System.IO.Compression, System.IO.Compress
 $version = [regex]::Match([IO.File]::ReadAllText("$root\Cargo.toml"), '(?m)^version = "([\d.]+)"').Groups[1].Value
 $plugin = Get-Content "$root\plugin\.claude-plugin\plugin.json" -Raw | ConvertFrom-Json
 if ($plugin.version -ne $version) { throw "Cargo.toml says $version, but plugin.json says $($plugin.version)" }
+$shop = Get-Content "$root\.claude-plugin\marketplace.json" -Raw | ConvertFrom-Json
+if ($shop.plugins[0].version -ne $version) { throw "Cargo.toml says $version, but marketplace.json says $($shop.plugins[0].version)" }
 
 if (-not $Built) {
   & cargo build --release --manifest-path "$root\Cargo.toml"

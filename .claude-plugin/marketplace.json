@@ -6,6 +6,7 @@
     {
       "name": "plushling",
       "displayName": "Plushling",
+      "version": "0.1.0",
       "description": "A tiny desktop pet that floats over your apps and shows what your Claude chats are doing. Make your own from a photo of your plushie, a drawing, or a few words. Windows 10 and 11.",
       "category": "productivity",
       "source": {
