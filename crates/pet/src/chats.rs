@@ -7,6 +7,9 @@ use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
+/// How long an idle chat stays visible in the hover list (30 minutes).
+pub const IDLE_WINDOW_MS: u64 = 30 * 60 * 1000;
+
 /// From least to most urgent.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Mood {
@@ -27,9 +30,10 @@ pub struct Session {
     pub name: String,
     pub status: String,
     pub waiting: String,
-    /// When the chat started and when its status last changed, in milliseconds
-    /// since 1970.
+    /// When the chat started, last received a prompt, and last changed status,
+    /// in milliseconds since 1970.
     pub started: u64,
+    pub prompted: u64,
     pub stamp: u64,
 }
 
@@ -59,6 +63,7 @@ pub fn parse(text: &str) -> Option<Session> {
         status,
         waiting: get("waitingFor"),
         started: json::get_number(text, "startedAt").map_or(u64::MAX, |n| n as u64),
+        prompted: json::get_number(text, "promptedAt").unwrap_or(0.0) as u64,
         stamp,
     })
 }
@@ -88,6 +93,8 @@ pub struct Chat {
     pub note: String,
     /// The person waved this one away; it stays quiet until it changes again.
     pub quiet: bool,
+    /// The person dismissed this chat from the card; it stays hidden until re-engaged.
+    pub hidden: bool,
     /// When `mood` became what it is, on the pet's own clock.
     pub since: u64,
 }
@@ -95,6 +102,32 @@ pub struct Chat {
 impl Chat {
     pub fn shown(&self) -> Mood {
         if self.quiet { Mood::Idle } else { self.mood }
+    }
+
+    /// True when this chat should appear in the hover card: active, waiting, or
+    /// unacknowledged chats always stay up; idle chats drop after 30 minutes
+    /// or when dismissed.
+    pub fn in_list(&self, unix_ms: u64) -> bool {
+        if self.hidden {
+            return false;
+        }
+        if matches!(self.mood, Mood::Working | Mood::NeedsYou)
+            || (matches!(self.mood, Mood::Done | Mood::Failed) && !self.quiet)
+        {
+            return true;
+        }
+        self.s.stamp > 0 && unix_ms.saturating_sub(self.s.stamp) <= IDLE_WINDOW_MS
+    }
+
+    pub fn can_dismiss(&self) -> bool {
+        self.shown() != Mood::Idle || !matches!(self.mood, Mood::Working | Mood::NeedsYou)
+    }
+
+    pub fn dismiss(&mut self) {
+        self.quiet = true;
+        if !matches!(self.mood, Mood::Working | Mood::NeedsYou) {
+            self.hidden = true;
+        }
     }
 
     /// The line under the chat's name. A chat that was waved away keeps saying
@@ -146,6 +179,7 @@ pub fn update(
                 mood,
                 note: String::new(),
                 quiet: false,
+                hidden: false,
                 since: now,
             });
             changed = true;
@@ -165,8 +199,12 @@ pub fn update(
             },
             _ => (was, std::mem::take(&mut c.note)),
         };
-        if mood != was || f.waiting != c.s.waiting {
+        if mood != was
+            || f.waiting != c.s.waiting
+            || (f.prompted > 0 && f.prompted != c.s.prompted)
+        {
             c.quiet = false;
+            c.hidden = false;
             c.since = now;
         }
         c.mood = mood;
@@ -435,5 +473,73 @@ mod tests {
         );
         assert_eq!(ending(&helper), Ending::Said("Main answer".into()));
         assert_eq!(ending("cut in half\"}}\n"), Ending::Said(String::new()));
+    }
+
+    #[test]
+    fn idle_chats_expire_after_thirty_minutes() {
+        let now = 10_000_000u64;
+        let at = |pid, status, stamp| {
+            let mut c = Vec::new();
+            update(&mut c, vec![session(pid, status, stamp)], 0, said);
+            c.pop().unwrap()
+        };
+        // Recent idle stays; older than 30 min or zero-stamped drops out.
+        assert!(at(1, "idle", now - IDLE_WINDOW_MS).in_list(now));
+        assert!(!at(2, "idle", now - IDLE_WINDOW_MS - 1).in_list(now));
+        assert!(!at(3, "idle", 0).in_list(now));
+        // Working, waiting, and unseen finished/error chats never time out.
+        assert!(at(4, "busy", now - 3 * IDLE_WINDOW_MS).in_list(now));
+        assert!(at(5, "waiting", now - 3 * IDLE_WINDOW_MS).in_list(now));
+
+        let mut done = Vec::new();
+        update(&mut done, vec![session(6, "busy", 1)], 0, said);
+        update(&mut done, vec![session(6, "idle", 2)], 10, said);
+        assert!(done[0].in_list(now));
+        done[0].quiet = true;
+        assert!(!done[0].in_list(now), "once seen, an old finished chat drops out");
+    }
+
+    #[test]
+    fn dismissed_chats_stay_hidden_until_reengaged() {
+        let now = 5_000_000u64;
+        let raw = |status, prompted, stamp| {
+            parse(&format!(
+                r#"{{"pid":7,"sessionId":"s7","cwd":"C:\\code\\app","name":"Chat 7","status":"{status}","promptedAt":{prompted},"statusUpdatedAt":{stamp}}}"#
+            ))
+            .unwrap()
+        };
+        let mut c = Vec::new();
+        update(&mut c, vec![raw("idle", 100, now - 1000)], 0, said);
+        assert!(c[0].can_dismiss());
+        c[0].dismiss();
+        assert!(!c[0].in_list(now));
+
+        // Background metadata touch with same promptedAt keeps it dismissed.
+        update(&mut c, vec![raw("idle", 100, now)], 10, said);
+        assert!(!c[0].in_list(now));
+
+        // Sending a new prompt brings it right back even if a turn ran between polls.
+        update(&mut c, vec![raw("idle", 200, now + 50)], 20, said);
+        assert!(c[0].in_list(now + 50));
+
+        // Same when dismissed while idle and restarted into busy.
+        c[0].dismiss();
+        assert!(!c[0].in_list(now + 50));
+        update(&mut c, vec![raw("busy", 300, now + 60)], 30, said);
+        assert!(c[0].in_list(now + 60));
+
+        // Dismissing while Done hides immediately; finishing again shows Done.
+        update(&mut c, vec![raw("idle", 300, now + 70)], 40, said);
+        assert_eq!(c[0].mood, Mood::Done);
+        c[0].dismiss();
+        assert!(c[0].quiet && c[0].hidden);
+        assert!(!c[0].in_list(now + 70));
+
+        // Dismissing while Working mutes the pet alert without hiding the active job.
+        update(&mut c, vec![raw("busy", 400, now + 80)], 50, said);
+        assert!(c[0].in_list(now + 80) && c[0].can_dismiss());
+        c[0].dismiss();
+        assert!(c[0].quiet && !c[0].hidden && !c[0].can_dismiss());
+        assert!(c[0].in_list(now + 80));
     }
 }

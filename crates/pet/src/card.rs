@@ -10,6 +10,7 @@ pub struct Row {
     pub mood: Mood,
     pub title: String,
     pub text: String,
+    pub dismiss: bool,
 }
 
 #[derive(Clone, PartialEq, Default)]
@@ -63,7 +64,7 @@ impl Look {
         if !(0.0..WIDE).contains(&x) || row < 0.0 || row as usize >= self.rows.len() {
             return Spot::Nothing;
         }
-        if x > WIDE - 30.0 && self.rows[row as usize].mood != Mood::Idle {
+        if x > WIDE - 30.0 && self.rows[row as usize].dismiss {
             Spot::Cross(row as usize)
         } else {
             Spot::Row(row as usize)
@@ -171,7 +172,7 @@ impl Look {
                     Mood::NeedsYou => "!",
                 };
                 text(2, symbol, [10.0, y + 12.0, 30.0, y + 31.0], DT_CENTER);
-                let hot = self.hot.is_some_and(|h| h.0 == i) && row.mood != Mood::Idle;
+                let hot = self.hot.is_some_and(|h| h.0 == i) && row.dismiss;
                 let count = (i == 0 && self.more > 0 && !hot).then(|| format!("+{}", self.more));
                 let end = if hot || count.is_some() {
                     WIDE - 34.0
@@ -266,7 +267,7 @@ impl Look {
                                 8.0,
                             )),
                         );
-                        if self.hot == Some((n, true)) {
+                        if self.hot == Some((n, true)) && self.rows[n].dismiss {
                             card = mix(
                                 card,
                                 line,
@@ -333,6 +334,7 @@ mod tests {
                         mood: *m,
                         title: texts[n % 3].into(),
                         text: texts[(n + i) % 3].into(),
+                        dismiss: n != 0,
                     })
                     .collect();
                 let look = Look {
@@ -349,13 +351,18 @@ mod tests {
 
     #[test]
     fn knows_what_is_under_the_pointer() {
-        let row = |mood| Row {
+        let row = |mood, dismiss| Row {
             mood,
             title: "a".into(),
             text: "b".into(),
+            dismiss,
         };
         let look = Look {
-            rows: vec![row(Mood::Done), row(Mood::Idle)],
+            rows: vec![
+                row(Mood::Done, true),
+                row(Mood::Idle, true),
+                row(Mood::Idle, false),
+            ],
             dpi: 144,
             ..Default::default()
         };
@@ -372,10 +379,11 @@ mod tests {
                 at(50.0, 60.0),
                 at(220.0, 20.0),
                 at(220.0, 60.0),
-                at(50.0, 99.0),
+                at(220.0, 105.0),
+                at(50.0, 140.0),
                 at(300.0, 20.0)
             ],
-            [0, 1, 10, 1, -1, -1]
+            [0, 1, 10, 11, 2, -1, -1]
         );
     }
 }

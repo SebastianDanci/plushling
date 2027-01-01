@@ -242,6 +242,8 @@ struct Pet {
     folder: HANDLE,
     claude: Option<HANDLE>,
     look: Look,
+    /// `(pid, session id)` matching each displayed row in `look.rows`.
+    card_chats: Vec<(u32, String)>,
     card_at: (i32, i32),
     card_up: bool,
     /// The card is above him, so its lowest row is the most urgent chat.
@@ -327,6 +329,7 @@ impl Pet {
             folder: INVALID_HANDLE_VALUE,
             claude: None,
             look: Look::default(),
+            card_chats: Vec::new(),
             card_at: (0, 0),
             card_up: false,
             above: true,
@@ -793,6 +796,7 @@ impl Pet {
             mood: c.shown(),
             title: c.s.name.clone(),
             text: c.line(now),
+            dismiss: c.can_dismiss(),
         };
         let moving = match self.grip {
             Grip::Free => false,
@@ -807,6 +811,7 @@ impl Pet {
             dpi: self.dpi,
             dark: was.dark,
         };
+        self.card_chats.clear();
         if self.shown && !moving {
             let news = self
                 .chats
@@ -814,24 +819,37 @@ impl Pet {
                 .filter(|c| c.shown() != Mood::Idle)
                 .count();
             if self.open {
-                look.rows = self.chats.iter().take(6).map(row).collect();
-                look.more = self.chats.len() - look.rows.len();
+                let mut visible = self.chats.iter().filter(|c| c.in_list(now));
+                for c in visible.by_ref().take(6) {
+                    self.card_chats.push((c.s.pid, c.s.id.clone()));
+                    look.rows.push(row(c));
+                }
+                look.more = visible.count();
                 if look.rows.is_empty() {
                     look.rows.push(Row {
                         mood: Mood::Idle,
                         title: "All quiet".into(),
-                        text: "No Claude chats are open".into(),
+                        text: if self.chats.is_empty() {
+                            "No Claude chats are open".into()
+                        } else {
+                            "No recent chats".into()
+                        },
+                        dismiss: false,
                     });
                 }
             } else if let Some(c) = self.chats.first() {
                 let least = [Mood::Working, Mood::Done][self.s.bubbles.min(1) as usize];
                 if c.shown() >= least && self.s.bubbles < 2 {
+                    self.card_chats.push((c.s.pid, c.s.id.clone()));
                     look.rows.push(row(c));
                     look.more = news - 1;
                 }
             }
         }
-        look.hot = look.hot.filter(|h| h.0 < look.rows.len());
+        look.hot = look
+            .hot
+            .filter(|h| h.0 < look.rows.len())
+            .map(|(i, cross)| (i, cross && look.rows[i].dismiss));
         let busy = look.rows.iter().any(|r| r.mood == Mood::Working);
         self.due.minute = if busy {
             tick() + 60_000 - now % 60_000
@@ -850,6 +868,7 @@ impl Pet {
         self.above = at.1 < self.body().top;
         if self.above {
             look.rows.reverse();
+            self.card_chats.reverse();
         }
         if !self.card_up || look != was || at != self.card_at {
             look.show(self.card, at);
@@ -903,19 +922,20 @@ impl Pet {
                 let (Spot::Row(row) | Spot::Cross(row)) = spot else {
                     return;
                 };
-                let i = if self.above {
-                    self.look.rows.len() - 1 - row
-                } else {
-                    row
+                let Some((pid, id)) = self.card_chats.get(row).cloned() else {
+                    return;
                 };
-                let Some(c) = self.chats.get_mut(i) else {
+                let Some(c) = self
+                    .chats
+                    .iter_mut()
+                    .find(|c| c.s.pid == pid && c.s.id == id)
+                else {
                     return;
                 };
                 if let Spot::Row(_) = spot {
-                    let pid = c.s.pid;
                     self.open_chat(pid, now);
                 } else {
-                    c.quiet = true;
+                    c.dismiss();
                     chats::sort(&mut self.chats);
                     self.mood_changed(now);
                 }
