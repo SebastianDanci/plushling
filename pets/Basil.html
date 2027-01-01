@@ -1,0 +1,198 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Basil</title>
+<style>html,body{margin:0;padding:0;overflow:hidden;background:#FF00FF}svg{display:block}</style></head>
+<body><script>
+'use strict';
+const C={edge:'#244a26',line:'#33632f',ink:'#18210f',mouth:'#6e2b35',belly:'#f6e7a8'};
+const DEFS=`<defs>
+<radialGradient id="skin" cx="0.40" cy="0.30" r="0.80"><stop offset="0" stop-color="#a6dc73"/><stop offset="0.5" stop-color="#78bd52"/><stop offset="1" stop-color="#4f933d"/></radialGradient>
+<radialGradient id="belly" cx="0.45" cy="0.35" r="0.75"><stop offset="0" stop-color="#fff6c9"/><stop offset="0.7" stop-color="#f3df95"/><stop offset="1" stop-color="#d9bd6c"/></radialGradient>
+<linearGradient id="horn" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff0cf"/><stop offset="1" stop-color="#d3a466"/></linearGradient>
+<linearGradient id="wing" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7ae55"/><stop offset="1" stop-color="#d96d36"/></linearGradient>
+<linearGradient id="cup" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffffff"/><stop offset="0.6" stop-color="#f3eee2"/><stop offset="1" stop-color="#cfc6b6"/></linearGradient>
+<radialGradient id="cheek"><stop offset="0" stop-color="#f0785f" stop-opacity="0.75"/><stop offset="1" stop-color="#f0785f" stop-opacity="0"/></radialGradient>
+<radialGradient id="shade"><stop offset="0" stop-color="#1f4a1e" stop-opacity="0.5"/><stop offset="1" stop-color="#1f4a1e" stop-opacity="0"/></radialGradient>
+</defs>`;
+const n=v=>Math.round(v*100)/100;
+const path=(d,a)=>`<path d="${d}" ${a}/>`;
+const stroke=(d,w,col=C.ink)=>path(d,`fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"`);
+const part=(d,art,transform='')=>({d,art,transform});
+const group=(ps,t)=>ps.map(p=>({...p,transform:t+' '+p.transform}));
+const ell=(cx,cy,rx,ry)=>`M${cx-rx},${cy}a${rx},${ry} 0 1,0 ${2*rx},0a${rx},${ry} 0 1,0 ${-2*rx},0Z`;
+const solid=(d,fill,line=C.line,w=2.4,t='')=>part(d,path(d,`fill="${fill}" stroke="${line}" stroke-width="${w}" stroke-linejoin="round"`),t);
+
+// ---------- head pieces (origin = centre of head) ----------
+const HEAD='M0,-70C48,-70 80,-46 84,-8C104,4 106,46 78,62C56,76 26,76 0,76C-26,76 -56,76 -78,62C-106,46 -104,4 -84,-8C-80,-46 -48,-70 0,-70Z';
+function horns(){
+  return [-1,1].map(s=>{
+    const d='M30,-58C34,-84 48,-104 70,-112C68,-94 68,-70 58,-46Z';
+    return part(d,path(d,`fill="url(#horn)" stroke="#8a6234" stroke-width="2.6" stroke-linejoin="round"`)+stroke('M39,-76Q50,-73 62,-78',2.4,'#a97d45')+stroke('M48,-92Q56,-90 65,-94',2.4,'#a97d45'),`scale(${s},1)`);
+  });
+}
+function frills(droop){
+  return [-1,1].map(s=>{
+    const d='M72,-26C98,-46 122,-48 136,-40C122,-30 122,-18 130,-6C114,-8 108,0 110,14C96,6 82,10 72,16Z';
+    return part(d,path(d,`fill="url(#wing)" stroke="#8c3f1c" stroke-width="2.4" stroke-linejoin="round"`)+stroke('M80,-14L122,-36',2.2,'#8c3f1c')+stroke('M80,-2L112,-6',2.2,'#8c3f1c'),`scale(${s},1) rotate(${droop?26:0} 74 -6)`);
+  });
+}
+function eye(x,y,kind,look){
+  const s=Math.sign(x),[lx,ly]=look,ex=x+lx,ey=y+ly;
+  if(kind==='blink') return stroke(`M${x-16},${y+2}Q${x},${y+10} ${x+16},${y+2}`,5.5);
+  if(kind==='joy') return stroke(`M${x-16},${y+8}Q${x},${y-13} ${x+16},${y+8}`,6.5);
+  // white, iris, and a heavy lid that makes the grumpy look
+  const inY = kind==='sad'? y-13 : y-2, outY = kind==='sad'? y-2 : y-11;
+  const ix=x-s*18, ox=x+s*18;
+  const eyeD=`M${ix},${inY}L${ox},${outY}C${ox+s*1},${y+22} ${ix-s*1},${y+24} ${ix},${inY}Z`;
+  const id='e'+(eye.c=(eye.c||0)+1);
+  return `<clipPath id="${id}"><path d="${eyeD}"/></clipPath>`+
+    path(eyeD,`fill="#fffbea"`)+
+    `<g clip-path="url(#${id})"><circle cx="${ex-s*2}" cy="${ey+4}" r="11.5" fill="#d78b1c"/><circle cx="${ex-s*2}" cy="${ey+4}" r="7.5" fill="${C.ink}"/><circle cx="${ex-s*2-4}" cy="${ey}" r="3.6" fill="#fff"/></g>`+
+    path(eyeD,`fill="none" stroke="${C.ink}" stroke-width="3" stroke-linejoin="round"`)+
+    stroke(`M${ix-s*3},${inY+1}L${ox+s*3},${outY}`,6);
+}
+function brows(kind){
+  return [-1,1].map(s=>{
+    const a = kind==='sad' ? `M${s*16},-31Q${s*34},-24 ${s*56},-15`
+            : kind==='up' ? `M${s*18},-25Q${s*36},-34 ${s*56},-29`
+            : `M${s*11},-13Q${s*32},-24 ${s*57},-29`;
+    return stroke(a,8.5,'#2f5a2a');
+  }).join('');
+}
+const MOUTHS={
+  grump:()=>stroke('M-22,60Q0,48 22,60',4.6)+path('M9,53L14,63L18,55Z',`fill="#fff8e6" stroke="${C.ink}" stroke-width="2" stroke-linejoin="round"`),
+  smirk:()=>stroke('M-19,55Q-2,61 20,50',4.6)+path('M8,56L12,65L17,53Z',`fill="#fff8e6" stroke="${C.ink}" stroke-width="2" stroke-linejoin="round"`),
+  open:()=>path('M-18,51Q0,55 18,51C16,70 8,71 0,71C-8,71 -16,70 -18,51Z',`fill="${C.mouth}" stroke="${C.ink}" stroke-width="3.2" stroke-linejoin="round"`)+path('M-13,53L-8,61L-4,54Z',`fill="#fff8e6"`),
+  oh:()=>`<ellipse cx="0" cy="58" rx="7" ry="8" fill="${C.mouth}" stroke="${C.ink}" stroke-width="3"/>`,
+  sad:()=>stroke('M-18,64Q0,48 18,64',4.6),
+  sip:()=>stroke('M-12,56Q0,53 12,56',4.4)
+};
+function head(f){
+  const [fx,fy]=f.shift||[0,0];
+  const art=path(HEAD,`fill="url(#skin)" stroke="${C.line}" stroke-width="2.4"`)+
+    `<ellipse cx="-36" cy="-44" rx="26" ry="13" fill="#fff" opacity="0.22" transform="rotate(-24 -36 -44)"/>`+
+    // scale spots on the forehead
+    [[-9,-55,7],[8,-57,5],[1,-43,4]].map(p=>`<circle cx="${p[0]}" cy="${p[1]}" r="${p[2]}" fill="#4f933d"/>`).join('')+
+    `<g transform="translate(${fx},${fy})">`+
+    // snout
+    `<ellipse cx="0" cy="44" rx="52" ry="31" fill="#a3d877" opacity="0.9"/>`+
+    `<ellipse cx="-16" cy="31" rx="5" ry="6.5" fill="${C.edge}" transform="rotate(25 -16 31)"/><ellipse cx="16" cy="31" rx="5" ry="6.5" fill="${C.edge}" transform="rotate(-25 16 31)"/>`+
+    `<ellipse cx="-64" cy="34" rx="17" ry="11" fill="url(#cheek)"/><ellipse cx="64" cy="34" rx="17" ry="11" fill="url(#cheek)"/>`+
+    eye(-36,5,f.eyes,f.look||[0,0])+eye(36,5,f.eyes,f.look||[0,0])+brows(f.brows)+MOUTHS[f.mouth]()+
+    `</g>`;
+  return part(HEAD,art);
+}
+// ---------- body ----------
+const BODY='M0,-132C30,-132 48,-114 56,-86C70,-46 68,-8 34,-6C20,-5 -20,-5 -34,-6C-68,-8 -70,-46 -56,-86C-48,-114 -30,-132 0,-132Z';
+function body(){
+  const art=path(BODY,`fill="url(#skin)" stroke="${C.line}" stroke-width="2.2"`)+
+    path(ell(0,-50,36,42),`fill="url(#belly)" stroke="#b39445" stroke-width="2"`)+
+    stroke('M-31,-68Q0,-60 31,-68M-36,-48Q0,-39 36,-48M-31,-28Q0,-19 31,-28',2.4,'#c2a04f')+
+    `<ellipse cx="0" cy="-104" rx="66" ry="24" fill="url(#shade)"/>`;
+  return part(BODY,art);
+}
+function foot(s){
+  const cx=s*40,d=ell(cx,-16,30,19);
+  return part(d,path(d,`fill="url(#skin)" stroke="${C.line}" stroke-width="2.4"`)+
+    [-13,0,13].map(k=>`<ellipse cx="${cx+k+s*3}" cy="-7" rx="4.6" ry="5.6" fill="url(#horn)" stroke="#8a6234" stroke-width="1.4"/>`).join(''));
+}
+function tail(){
+  const d='M34,-48C74,-22 108,-28 118,-62C122,-76 130,-80 136,-72C146,-30 104,6 40,-6Z';
+  const tip='M112,-64L116,-108C128,-98 146,-92 156,-94C146,-82 140,-72 137,-60C128,-68 120,-68 112,-64Z';
+  return [solid(tip,'url(#wing)','#8c3f1c'),solid(d,'url(#skin)')];
+}
+function wings(spread){
+  return [-1,1].map(s=>{
+    const d='M30,-108C58,-150 96,-158 122,-146C108,-136 108,-124 114,-110C98,-114 90,-104 92,-88C78,-98 62,-94 56,-76Z';
+    return part(d,path(d,`fill="url(#wing)" stroke="#8c3f1c" stroke-width="2.6" stroke-linejoin="round"`)+stroke('M42,-100Q72,-138 112,-144M48,-96Q76,-112 90,-92',2.4,'#8c3f1c'),`scale(${s},1) rotate(${spread} 34 -100)`);
+  });
+}
+// ---------- arms: thick rounded stroke from shoulder to paw ----------
+function arm(x0,y0,cx,cy,x1,y1){
+  const d=`M${x0},${y0}Q${cx},${cy} ${x1},${y1}`;
+  const art=stroke(d,25,'url(#skin)').replace('url(#skin)','#74b84f')+`<circle cx="${x1}" cy="${y1}" r="16" fill="#83c65c" stroke="${C.line}" stroke-width="2.4"/>`;
+  // outline drawn as a wider stroke underneath
+  return {d,art:stroke(d,30,C.line)+art,transform:'',line:true,end:[x1,y1]};
+}
+// ---------- teacup ----------
+function steam(x,y){
+  return `<g opacity="0.95">`+[[-9,4],[9,0]].map(([k,h])=>{
+    const d=`M${x+k},${y+h}c-6,-6 6,-10 0,-17`;
+    return stroke(d,8,'#7d8794')+stroke(d,4.5,'#ffffff');}).join('')+`</g>`;
+}
+function cup(x,y,opts={}){
+  const t=`translate(${x},${y}) rotate(${opts.rot||0}) scale(${opts.s||1})`;
+  const handle='M22,-12C44,-16 44,14 19,14';
+  const bowl='M-27,-20L27,-20C27,8 16,24 0,24C-16,24 -27,8 -27,-20Z';
+  const art=stroke(handle,12,'#5b5347')+stroke(handle,6,'#f3eee2')+
+    path(bowl,`fill="url(#cup)" stroke="#5b5347" stroke-width="3" stroke-linejoin="round"`)+
+    `<ellipse cx="0" cy="-20" rx="27" ry="7" fill="${opts.empty?'#d9d0bf':'#b8702a'}" stroke="#5b5347" stroke-width="3"/>`+
+    // leaf on the cup
+    path('M-10,8C-8,-8 8,-10 12,-8C12,6 0,14 -10,8Z',`fill="#5fa640" stroke="#2f5a2a" stroke-width="1.6"`)+stroke('M-9,8Q0,2 8,-5',1.6,'#2f5a2a')+
+    (opts.bag===false?'':stroke('M-14,-22Q-31,-20 -32,-2',2,'#5b5347')+`<rect x="-40" y="-3" width="16" height="17" rx="2" fill="#e2493f" stroke="#7d221d" stroke-width="2"/>`)+
+    (opts.steam===false?'':steam(0,-30));
+  return part(bowl,art,t);
+}
+const paw=(x,y)=>{const d=ell(x,y,15,14);return solid(d,'#83c65c');};
+
+// ---------- laptop ----------
+function laptop(){
+  const base='M-60,-14L60,-14Q68,-14 68,-7Q68,2 58,2L-58,2Q-68,2 -68,-7Q-68,-14 -60,-14Z';
+  const lid='M-46,-72L46,-72Q53,-72 54,-65L57,-18Q58,-9 49,-9L-49,-9Q-58,-9 -57,-18L-54,-65Q-53,-72 -46,-72Z';
+  return [solid(base,'#3a3a42','#1f1f25'),
+    part(lid,path(lid,`fill="#565662" stroke="#24242b" stroke-width="3"`)+stroke('M-46,-66L45,-66',2.5,'#9a9aaa')+path('M-13,-32C-11,-52 8,-56 16,-53C15,-37 1,-27 -13,-32Z',`fill="#8fd066"`)+stroke('M-13,-32Q0,-40 10,-49',1.8,'#3f7a2c'))];
+}
+// ---------- assembly ----------
+function render(parts){
+  const under=parts.map(p=>p.line?'':`<g transform="${p.transform}">`+path(p.d,`fill="${C.edge}" stroke="${C.edge}" stroke-width="8.5" stroke-linejoin="round"`)+`</g>`).join('');
+  return under+parts.map(p=>`<g transform="${p.transform}">${p.art}</g>`).join('');
+}
+function pose(o){
+  const ht=`translate(${o.hx||0},${o.hy??-176}) rotate(${o.tilt||0})`;
+  let parts=[...group(wings(o.wing||0),o.squash||''),...group(tail(),o.squash||'')];
+  parts.push(...group([body(),foot(-1),foot(1)],o.squash||''));
+  parts.push(...(o.behind||[]));
+  parts.push(...group([...horns(),head(o.face)],ht));
+  parts.push(...(o.front||[]));
+  return render(parts);
+}
+const held=()=>[arm(-48,-94,-78,-40,-30,-40),arm(48,-94,78,-40,30,-40),cup(0,-42),paw(-29,-37),paw(29,-37)];
+const POSES={
+  rest:()=>pose({face:{eyes:'open',mouth:'grump'},front:held()}),
+  blink:()=>pose({face:{eyes:'blink',mouth:'grump'},front:held()}),
+  wave:()=>pose({tilt:-4,wing:-6,face:{eyes:'open',mouth:'open'},
+    front:[arm(-48,-94,-82,-40,-52,-36),cup(-42,-40,{s:0.92}),paw(-58,-32),arm(46,-98,112,-82,114,-164)]}),
+  ask:()=>pose({tilt:12,hx:6,face:{eyes:'open',mouth:'oh',brows:'up',look:[3,-5]},
+    front:[arm(-48,-94,-82,-40,-52,-36),cup(-42,-40,{s:0.92}),paw(-58,-32),arm(48,-92,92,-62,40,-100)]}),
+  cheer:()=>pose({hy:-180,wing:-16,face:{eyes:'joy',mouth:'open',brows:'up'},
+    front:[arm(-46,-98,-118,-80,-112,-178),arm(46,-98,112,-80,108,-170),cup(112,-200,{rot:-8}),paw(108,-176)]}),
+  sad:()=>pose({hy:-148,tilt:-7,droop:true,wing:30,squash:'scale(1.07,0.88)',
+    face:{eyes:'sad',mouth:'sad',brows:'sad',look:[0,3],shift:[0,3]},
+    front:[arm(-46,-86,-80,-62,-76,-24),arm(46,-86,76,-66,58,-40),cup(74,-28,{rot:104,s:0.95,empty:true,steam:false,bag:false}),
+      part(ell(112,-12,24,6),path(ell(112,-12,24,6),`fill="#c9873a"`))]}),
+  workA:()=>work(true), workB:()=>work(false)
+};
+function work(left){
+  const down=s=>arm(s*44,-98,s*92,-84,s*68,-26);
+  const up=s=>arm(s*46,-98,s*98,-64,s*98,-102);
+  return pose({hy:-170,face:{eyes:'open',mouth:'sip',look:[0,5],shift:[0,3]},
+    front:[left?up(1):up(-1),...laptop(),left?down(-1):down(1),cup(118,-24,{s:0.85,bag:false})]});
+}
+const ORDER=['rest','blink','wave','ask','cheer','sad','workA','workB'];
+function figure(name,i){
+  eye.c=0;
+  return `<g transform="translate(172,364) scale(0.93)">`+POSES[name]().replace(/id="(e\d+)"/g,`id="$1_${i}"`).replace(/url\(#(e\d+)\)/g,`url(#$1_${i})`)+`</g>`;
+}
+function sheet(){
+  const W=2752,H=1536,cw=W/4,ch=H/2;
+  const c=document.createElement('canvas');c.width=W;c.height=H;c.style.cssText='display:block;width:1376px;height:768px';
+  document.body.appendChild(c);const g=c.getContext('2d');g.fillStyle='#FF00FF';g.fillRect(0,0,W,H);
+  const load=(name,i)=>new Promise(done=>{
+    const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${cw}" height="${ch}" viewBox="0 0 344 384">`+DEFS+figure(name,i)+'</svg>';
+    const img=new Image();
+    img.onload=()=>{const t=document.createElement('canvas');t.width=cw;t.height=ch;t.getContext('2d').drawImage(img,0,0);done(t);};
+    img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
+  });
+  Promise.all(ORDER.map(load)).then(ims=>ims.forEach((img,i)=>g.drawImage(img,(i%4)*cw,Math.floor(i/4)*ch)));
+}
+sheet();
+</script></body></html>

@@ -1,0 +1,430 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Pip</title>
+<style>
+  html, body { margin: 0; padding: 0; overflow: hidden; }
+</style>
+</head>
+<body>
+<script>
+'use strict';
+// Pip: an original lavender bunny plush. One set of parts, eight poses.
+//
+// Every pose has a box of its own on the sheet. In the numbers below, x = 0 is
+// the middle of that box, y = 0 is the floor, and up is negative. Keep all of a
+// pose, also raised arms, tails and things on the floor, between x -175 and 175
+// and between y -380 and 10. What sticks out further is cut off.
+
+// One flat colour that the character itself does not have. For a green
+// character, use '#FF00FF'.
+const BACKGROUND = '#00FF00';
+
+const C = {
+  edge: '#574480', line: '#6d589c', stitch: '#7d69ac',
+  cream: '#fff3e2', ink: '#1d1526', mouth: '#7a2f52', tongue: '#f08aa0'
+};
+
+const DEFS = `
+<defs>
+  <radialGradient id="fur" cx="0.40" cy="0.30" r="0.80">
+    <stop offset="0" stop-color="#d6c8f3"/>
+    <stop offset="0.50" stop-color="#b9a7e0"/>
+    <stop offset="1" stop-color="#9480c4"/>
+  </radialGradient>
+  <radialGradient id="limb" cx="0.42" cy="0.62" r="0.78">
+    <stop offset="0" stop-color="#d3c4f1"/>
+    <stop offset="0.55" stop-color="#b6a3de"/>
+    <stop offset="1" stop-color="#937fc3"/>
+  </radialGradient>
+  <radialGradient id="cream" cx="0.45" cy="0.35" r="0.75">
+    <stop offset="0" stop-color="#fffaf0"/>
+    <stop offset="0.65" stop-color="#fdedd9"/>
+    <stop offset="1" stop-color="#efd3c6"/>
+  </radialGradient>
+  <linearGradient id="inner" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#fbe3dc"/>
+    <stop offset="1" stop-color="#fff2e0"/>
+  </linearGradient>
+  <radialGradient id="cheek">
+    <stop offset="0" stop-color="#f57fa6" stop-opacity="0.95"/>
+    <stop offset="0.55" stop-color="#f58bb0" stop-opacity="0.65"/>
+    <stop offset="1" stop-color="#f595ba" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="shade">
+    <stop offset="0" stop-color="#4d3a7a" stop-opacity="0.50"/>
+    <stop offset="0.6" stop-color="#4d3a7a" stop-opacity="0.28"/>
+    <stop offset="1" stop-color="#4d3a7a" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="shine">
+    <stop offset="0" stop-color="#ffffff" stop-opacity="0.55"/>
+    <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="lid" x1="0" y1="0" x2="0.4" y2="1">
+    <stop offset="0" stop-color="#6a6874"/>
+    <stop offset="1" stop-color="#45434d"/>
+  </linearGradient>
+</defs>`;
+
+// ---------- small helpers ----------
+const n = v => Math.round(v * 100) / 100;
+const path = (d, attrs) => `<path d="${d}" ${attrs}/>`;
+const stitches = (d, w = 2.2, op = 0.85) =>
+  path(d, `fill="none" stroke="${C.stitch}" stroke-width="${w}" stroke-linecap="round" stroke-dasharray="5 6" opacity="${op}"`);
+const stroke = (d, w, colour = C.ink) =>
+  path(d, `fill="none" stroke="${colour}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"`);
+
+// Smooth closed curve through points (Catmull-Rom).
+function smooth(p) {
+  const L = p.length;
+  let d = `M${n(p[0][0])},${n(p[0][1])}`;
+  for (let i = 0; i < L; i++) {
+    const a = p[(i - 1 + L) % L], b = p[i], c = p[(i + 1) % L], e = p[(i + 2) % L];
+    d += `C${n(b[0] + (c[0] - a[0]) / 6)},${n(b[1] + (c[1] - a[1]) / 6)} ` +
+         `${n(c[0] - (e[0] - b[0]) / 6)},${n(c[1] - (e[1] - b[1]) / 6)} ${n(c[0])},${n(c[1])}`;
+  }
+  return d + 'Z';
+}
+
+// A soft padded tube along a cubic spine, with a width for every position.
+function tube(spine, widthAt, from = 0, to = 1) {
+  const [p0, p1, p2, p3] = spine;
+  const at = t => {
+    const u = 1 - t;
+    return [0, 1].map(k => u*u*u*p0[k] + 3*u*u*t*p1[k] + 3*u*t*t*p2[k] + t*t*t*p3[k]);
+  };
+  const tan = t => {
+    const u = 1 - t;
+    const v = [0, 1].map(k => 3*u*u*(p1[k]-p0[k]) + 6*u*t*(p2[k]-p1[k]) + 3*t*t*(p3[k]-p2[k]));
+    const m = Math.hypot(v[0], v[1]) || 1;
+    return [v[0]/m, v[1]/m];
+  };
+  const left = [], right = [], N = 10;
+  for (let i = 0; i <= N; i++) {
+    const t = from + (to - from) * i / N;
+    const p = at(t), v = tan(t), w = widthAt((t - from) / (to - from)) / 2;
+    left.push([p[0] - v[1]*w, p[1] + v[0]*w]);
+    right.push([p[0] + v[1]*w, p[1] - v[0]*w]);
+  }
+  const cap = (t, dir) => {
+    const p = at(t), v = tan(t), w = widthAt(dir > 0 ? 1 : 0) / 2;
+    return [35, 70, 90, 110, 145].map(deg => {
+      const a = deg * Math.PI / 180;
+      const side = Math.cos(a) * dir, fwd = Math.sin(a) * dir;
+      return [p[0] - v[1]*w*side + v[0]*w*fwd*0.95, p[1] + v[0]*w*side + v[1]*w*fwd*0.95];
+    });
+  };
+  return smooth([...left, ...cap(to, 1), ...right.reverse(), ...cap(from, -1)]);
+}
+
+const profile = keys => t => {
+  for (let i = 1; i < keys.length; i++) {
+    const [a, wa] = keys[i-1], [b, wb] = keys[i];
+    if (t <= b) return wa + (wb - wa) * (t - a) / (b - a);
+  }
+  return keys[keys.length-1][1];
+};
+
+// A part: d = outline shape, art = how it is painted. transform applies to both.
+const part = (d, art, transform = '') => ({ d, art, transform });
+
+// ---------- ears (head coordinates, origin = centre of the head) ----------
+const earWidth = profile([[0, 38], [0.45, 55], [0.75, 50], [1, 30]]);
+
+function ear(spine, opts = {}) {
+  const d = tube(spine, earWidth);
+  const innerW = profile([[0, 14], [0.5, 29], [1, 17]]);
+  const inner = tube(spine, innerW, opts.from ?? 0.16, opts.to ?? 0.86);
+  const art =
+    path(d, `fill="url(#fur)" stroke="${C.line}" stroke-width="2.2"`) +
+    (opts.plain ? '' : path(inner, `fill="url(#inner)" stroke="#c9a9c4" stroke-width="1.6"`));
+  return part(d, art);
+}
+
+// Resting ear with the tip folded over.
+function foldedEar(s) {                        // s = +1 right, -1 left
+  const stem = ear([[s*36, -52], [s*43, -88], [s*46, -108], [s*52, -134]], { to: 0.9 });
+  const d = 'M38,-138C40,-167 70,-174 89,-158C106,-143 111,-115 101,-105C92,-97 80,-103 76,-118C72,-132 60,-130 50,-127C42,-125 38,-130 38,-138Z';
+  const flip = `scale(${s},1)`;
+  const art =
+    path(d, `fill="url(#fur)" stroke="${C.edge}" stroke-width="2.4"`) +
+    stitches('M51,-145C66,-156 88,-145 92,-113', 2);
+  return [stem, part(d, art, flip)];
+}
+
+// Drooping ear: flops out from the top of the head and hangs beside the cheek.
+function droopEar(s) {
+  const d = 'M26,-67C56,-96 108,-86 121,-44C130,-14 133,22 124,46C117,62 94,60 89,44C84,24 92,2 84,-22C76,-46 54,-60 26,-67Z';
+  const art =
+    path(d, `fill="url(#fur)" stroke="${C.edge}" stroke-width="2.8" stroke-linejoin="round"`) +
+    path('M92,-52C108,-42 118,-8 117,26C117,46 103,50 101,34C101,10 100,-14 88,-36C80,-49 82,-58 92,-52Z',
+         `fill="url(#inner)" stroke="#c9a9c4" stroke-width="1.6"`);
+  return part(d, art, `scale(${s},1)`);
+}
+
+const EARS = {
+  rest: () => [
+    ear([[-38, -52], [-48, -94], [-55, -126], [-60, -158]]),
+    ...foldedEar(1)
+  ],
+  up: () => [
+    ear([[-34, -56], [-40, -98], [-44, -128], [-46, -166]]),
+    ear([[ 34, -56], [ 40, -98], [ 44, -128], [ 46, -166]])
+  ],
+  perky: () => [
+    ear([[-38, -52], [-50, -94], [-60, -124], [-70, -152]]),
+    ear([[ 34, -56], [ 38, -98], [ 40, -128], [ 40, -166]])
+  ],
+  droop: () => [droopEar(-1), droopEar(1)],
+  work: () => [
+    ear([[-38, -52], [-52, -90], [-68, -116], [-86, -136]]),
+    ...foldedEar(1)
+  ]
+};
+
+// ---------- body parts ----------
+const HEAD = 'M0,-72C52,-72 89,-40 89,6C89,48 56,72 0,72C-56,72 -89,48 -89,6C-89,-40 -52,-72 0,-72Z';
+const BODY = 'M0,-136C30,-136 50,-116 58,-86C70,-48 70,-8 34,-6C20,-5 -20,-5 -34,-6C-70,-8 -70,-48 -58,-86C-50,-116 -30,-136 0,-136Z';
+
+function body(headShadowY) {
+  const clip = 'clipB';
+  const art =
+    path(BODY, `fill="url(#fur)" stroke="${C.line}" stroke-width="2"`) +
+    `<ellipse cx="0" cy="-53" rx="37" ry="42" fill="url(#cream)" stroke="#cdb3c9" stroke-width="1.5"/>` +
+    stitches('M0,-53m-31,0a31,36 0 1,0 62,0a31,36 0 1,0 -62,0', 1.8, 0.6) +
+    stitches('M-48,-92C-60,-68 -61,-40 -52,-22', 2) +
+    stitches('M48,-92C60,-68 61,-40 52,-22', 2) +
+    `<g clip-path="url(#${clip})"><ellipse cx="0" cy="${headShadowY}" rx="76" ry="30" fill="url(#shade)"/></g>`;
+  return part(BODY, `<clipPath id="${clip}"><path d="${BODY}"/></clipPath>` + art);
+}
+
+function foot(s) {
+  const cx = s*40, cy = -17;
+  const d = `M${cx-31},${cy}a31,21 0 1,0 62,0a31,21 0 1,0 -62,0Z`;
+  const art =
+    path(d, `fill="url(#limb)" stroke="${C.line}" stroke-width="2.4"`) +
+    `<ellipse cx="${cx+s*2}" cy="${cy+4}" rx="15" ry="11" fill="url(#cream)"/>`;
+  return part(d, art);
+}
+
+// Arm: starts at the shoulder, ends in a round paw. Spine is in figure coords.
+function arm(spine, opts = {}) {
+  const d = tube(spine, profile([[0, 25], [0.55, 32], [0.85, 39], [1, 36]]));
+  const [a, , c, b] = spine;
+  const id = 'ae' + (arm.count = (arm.count || 0) + 1);
+  const fade =
+    `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}">` +
+    `<stop offset="0.04" stop-color="${C.edge}" stop-opacity="0"/><stop offset="0.38" stop-color="${C.edge}" stop-opacity="1"/></linearGradient>`;
+  let art = fade + path(d, `fill="url(#limb)" stroke="url(#${id})" stroke-width="2.8"`);
+  if (opts.pad) {
+    const ang = Math.atan2(b[1]-c[1], b[0]-c[0]) * 180 / Math.PI + 90;
+    art += `<g transform="translate(${b[0]},${b[1]}) rotate(${n(ang)})">` +
+      `<ellipse cx="0" cy="5" rx="10" ry="9" fill="url(#cream)"/>` +
+      [[-9,-8],[0,-11],[9,-8]].map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="3.8" fill="${C.cream}"/>`).join('') +
+      `</g>`;
+  } else {
+    // two little stitched toe lines
+    const dx = b[0]-c[0], dy = b[1]-c[1], m = Math.hypot(dx, dy) || 1, ux = dx/m, uy = dy/m;
+    for (const k of [-5.5, 5.5]) {
+      const x = b[0] - uy*k, y = b[1] + ux*k;
+      art += stroke(`M${n(x+ux*8)},${n(y+uy*8)}L${n(x+ux*15)},${n(y+uy*15)}`, 2.2, C.stitch);
+    }
+  }
+  return part(d, art);
+}
+
+const restArm = s => arm([[s*40, -108], [s*60, -94], [s*68, -74], [s*69, -50]]);
+
+// ---------- face ----------
+function eye(x, y, kind, look) {
+  const [lx, ly] = look;
+  const s = Math.sign(x);
+  if (kind === 'blink') return stroke(`M${x-13},${y+1}Q${x},${y+12} ${x+13},${y+1}`, 5.5);
+  if (kind === 'joy')   return stroke(`M${x-14},${y+7}Q${x},${y-15} ${x+14},${y+7}`, 6.5);
+  const ex = x + lx, ey = y + ly;
+  let o = `<ellipse cx="${ex}" cy="${ey}" rx="12" ry="14" fill="${C.ink}"/>` +
+          `<ellipse cx="${ex+lx*0.35}" cy="${ey+ly*0.35+4}" rx="7.5" ry="6.5" fill="#4a3566" opacity="0.75"/>` +
+          `<circle cx="${ex-4+lx*0.6}" cy="${ey-5+ly*0.9}" r="4.8" fill="#fff"/>` +
+          `<circle cx="${ex+4.5+lx*0.4}" cy="${ey+5+ly*0.5}" r="2.2" fill="#fff"/>`;
+  if (kind === 'low') {            // soft upper lid, eyes on the screen
+    o = `<path d="M${ex-12},${ey-3}Q${ex},${ey-15} ${ex+12},${ey-3}C${ex+13},${ey+19} ${ex-13},${ey+19} ${ex-12},${ey-3}Z" fill="${C.ink}"/>` +
+        `<circle cx="${ex-3.5}" cy="${ey+5}" r="4.2" fill="#fff"/><circle cx="${ex+4}" cy="${ey+9}" r="1.9" fill="#fff"/>` +
+        stroke(`M${ex-13},${ey-3}Q${ex},${ey-16} ${ex+13},${ey-3}`, 3.4);
+  }
+  if (kind === 'sad') {            // lid slopes down towards the outside
+    const inY = ey - 8, outY = ey + 1;
+    o = `<path d="M${ex-s*12},${inY+1}C${ex-s*13},${ey+17} ${ex+s*12},${ey+18} ${ex+s*12},${outY}Z" fill="${C.ink}"/>` +
+        `<circle cx="${ex-3}" cy="${ey+5}" r="3.6" fill="#fff"/><circle cx="${ex+4}" cy="${ey+9}" r="1.8" fill="#fff"/>` +
+        stroke(`M${ex-s*14},${inY}L${ex+s*14},${outY+1}`, 3.6);
+  }
+  return o;
+}
+
+const MOUTHS = {
+  calm:  () => stroke('M-13,37Q-7,45 0,37Q7,45 13,37', 3.6),
+  open:  () => path('M-16,36Q0,40 16,36C15,52 8,58 0,58C-8,58 -15,52 -16,36Z', `fill="${C.mouth}" stroke="${C.ink}" stroke-width="3" stroke-linejoin="round"`) +
+               path('M-8,52Q0,44 8,52Q4,57 0,56Q-4,57 -8,52Z', `fill="${C.tongue}"`),
+  big:   () => path('M-22,35Q0,40 22,35C21,57 11,65 0,65C-11,65 -21,57 -22,35Z', `fill="${C.mouth}" stroke="${C.ink}" stroke-width="3.2" stroke-linejoin="round"`) +
+               path('M-12,57Q0,46 12,57Q6,63 0,63Q-6,63 -12,57Z', `fill="${C.tongue}"`),
+  oh:    () => `<ellipse cx="0" cy="44" rx="6.5" ry="8" fill="${C.mouth}" stroke="${C.ink}" stroke-width="3"/>`,
+  sad:   () => stroke('M-12,48Q0,36 12,48', 4),
+  focus: () => stroke('M-7,41Q0,45 7,41', 3.8) + path('M-1,43q5,8 9,0z', `fill="${C.tongue}" stroke="${C.mouth}" stroke-width="1.6"`)
+};
+
+function head(f) {
+  const [fx, fy] = f.faceShift || [0, 0];
+  const art =
+    path(HEAD, `fill="url(#fur)" stroke="${C.line}" stroke-width="2.4"`) +
+    `<ellipse cx="-34" cy="-42" rx="34" ry="19" fill="url(#shine)" transform="rotate(-24 -34 -42)"/>` +
+    // centre seam and one sewn-on patch
+    stitches(`M0,-68Q${fx*0.6},-46 ${fx*0.8},${-24+fy}`, 2.4) +
+    `<g transform="translate(47,-39) rotate(17)">` +
+      `<rect x="-16" y="-13" width="32" height="27" rx="7" fill="#e3a9d2" stroke="#93609a" stroke-width="2"/>` +
+      `<rect x="-11.5" y="-8.5" width="23" height="18" rx="4" fill="none" stroke="#fff1e6" stroke-width="2" stroke-dasharray="4 4" stroke-linecap="round"/>` +
+    `</g>` +
+    `<g transform="translate(${fx},${fy})">` +
+      `<ellipse cx="0" cy="34" rx="34" ry="27" fill="url(#shine)"/>` +
+      `<ellipse cx="-58" cy="33" rx="22" ry="15" fill="url(#cheek)"/>` +
+      `<ellipse cx="58" cy="33" rx="22" ry="15" fill="url(#cheek)"/>` +
+      eye(-37, 11, f.eyes, f.look || [0, 0]) +
+      eye(37, 11, f.eyes, f.look || [0, 0]) +
+      (f.brows ? stroke(`M-50,-10Q-40,-12 -29,-19`, 3.8, C.line) + stroke(`M50,-10Q40,-12 29,-19`, 3.8, C.line) : '') +
+      // stitched nose
+      path('M-8,22Q0,18 8,22Q7,28 0,31Q-7,28 -8,22Z', `fill="#c4578a" stroke="#7a2f60" stroke-width="2" stroke-linejoin="round"`) +
+      stroke('M0,31L0,38', 2.8) +
+      MOUTHS[f.mouth]() +
+    `</g>`;
+  return part(HEAD, art);
+}
+
+// ---------- laptop (back of the screen towards the viewer) ----------
+function laptop() {
+  const base = 'M-56,-14L56,-14Q64,-14 64,-7Q64,2 54,2L-54,2Q-64,2 -64,-7Q-64,-14 -56,-14Z';
+  const lid  = 'M-43,-74L43,-74Q50,-74 51,-67L54,-18Q55,-9 46,-9L-46,-9Q-55,-9 -54,-18L-51,-67Q-50,-74 -43,-74Z';
+  return [
+    part(base, path(base, `fill="#34323b" stroke="#232128" stroke-width="2"`)),
+    part(lid,
+      path(lid, `fill="url(#lid)" stroke="#2a2831" stroke-width="3"`) +
+      stroke('M-43,-68L42,-68', 2.5, '#8d8b99') +
+      `<circle cx="0" cy="-43" r="9" fill="#7b7987"/>`)
+  ];
+}
+
+// ---------- assembling a pose ----------
+// group(parts, transform) keeps ears and face moving together with the head.
+const group = (parts, transform) => parts.map(p => ({ ...p, transform: transform + ' ' + p.transform }));
+
+// The dark outline is drawn once, around all parts together. So a part that lies
+// on top of another one, like an arm in front of the belly, needs a line of its
+// own in its art, or the two melt into each other.
+function render(parts) {
+  const under = parts.map(p =>
+    `<g transform="${p.transform}">` +
+    path(p.d, `fill="${C.edge}" stroke="${C.edge}" stroke-width="8.5" stroke-linejoin="round"`) + `</g>`).join('');
+  const over = parts.map(p => `<g transform="${p.transform}">${p.art}</g>`).join('');
+  return under + over;
+}
+
+function pose(o) {
+  const hx = o.headX || 0, hy = o.headY ?? -179, tilt = o.tilt || 0;
+  const headT = `translate(${hx},${hy}) rotate(${tilt})`;
+  const ears = group(EARS[o.ears](), headT);
+  const face = group([head(o.face)], headT);
+  const earsInFront = o.ears === 'droop';
+
+  let parts = [];
+  if (!earsInFront) parts.push(...ears);
+  let trunk = [body(o.shadowY ?? -112), foot(-1), foot(1)];
+  if (o.squash) trunk = group(trunk, o.squash);
+  parts.push(...trunk);
+  parts.push(...(o.armsBehind || []));
+  parts.push(...face);
+  if (earsInFront) parts.push(...ears);
+  parts.push(...(o.front || []));
+  return render(parts);
+}
+
+// What each pose is for:
+// rest and blink: nothing is going on. Only the eyes differ.
+// wave: says hello. ask: a chat needs an answer. cheer: a chat is finished.
+// sad: a chat ran into a problem.
+// workA and workB: shown in turns while Claude works, so only the arms move,
+// and everything else stays exactly where it is.
+const POSES = {
+  rest: () => pose({
+    ears: 'rest', face: { eyes: 'open', mouth: 'calm' },
+    armsBehind: [restArm(-1), restArm(1)]
+  }),
+  blink: () => pose({
+    ears: 'rest', face: { eyes: 'blink', mouth: 'calm' },
+    armsBehind: [restArm(-1), restArm(1)]
+  }),
+  wave: () => pose({
+    ears: 'perky', tilt: -4, face: { eyes: 'open', mouth: 'open' },
+    armsBehind: [restArm(-1), arm([[40, -100], [96, -86], [116, -128], [115, -192]], { pad: true })]
+  }),
+  ask: () => pose({
+    ears: 'rest', tilt: 11, headX: 5, headY: -178,
+    face: { eyes: 'open', mouth: 'oh', look: [3, -6], faceShift: [2, -6] },
+    armsBehind: [restArm(-1)],
+    front: [arm([[50, -64], [38, -68], [24, -84], [13, -106]])]
+  }),
+  cheer: () => pose({
+    ears: 'up', headY: -182, face: { eyes: 'joy', mouth: 'big', faceShift: [0, -3] },
+    armsBehind: [
+      arm([[-40, -100], [-96, -86], [-118, -130], [-111, -198]], { pad: true }),
+      arm([[ 40, -100], [ 96, -86], [ 118, -130], [ 111, -198]], { pad: true })
+    ]
+  }),
+  sad: () => pose({
+    ears: 'droop', headY: -151, tilt: -7, shadowY: -108,
+    squash: 'scale(1.09,0.86)',
+    face: { eyes: 'sad', mouth: 'sad', brows: true, look: [0, 3], faceShift: [0, 8] },
+    armsBehind: [
+      arm([[-40, -90], [-68, -68], [-76, -46], [-72, -22]]),
+      arm([[ 40, -90], [ 68, -68], [ 76, -46], [ 72, -22]])
+    ]
+  }),
+  workA: () => work(true),
+  workB: () => work(false)
+};
+
+function work(leftDown) {
+  // the pressed paw rests on the keyboard beside the screen, the other is lifted
+  const down = s => arm([[s*38, -106], [s*78, -96], [s*86, -58], [s*66, -27]]);
+  const up   = s => arm([[s*40, -104], [s*76, -82], [s*98, -80], [s*94, -112]], { pad: true });
+  const L = leftDown ? down(-1) : up(-1), R = leftDown ? up(1) : down(1);
+  return pose({
+    ears: 'work', headY: -172, shadowY: -108,
+    face: { eyes: 'low', mouth: 'focus', look: [0, 4], faceShift: [0, 7] },
+    armsBehind: [leftDown ? R : L],
+    front: [...laptop(), leftDown ? L : R]
+  });
+}
+
+// ---------- the sheet ----------
+const ORDER = ['rest', 'blink', 'wave', 'ask', 'cheer', 'sad', 'workA', 'workB'];
+
+// Every pose is drawn on its own and then put in its box, so parts that two
+// poses share are the same to the pixel.
+const W = 2752, H = 1536, cw = W / 4, ch = H / 2;
+const canvas = document.createElement('canvas');
+canvas.width = W; canvas.height = H;
+canvas.style.cssText = 'display:block;width:1376px;height:768px';
+document.documentElement.style.background = BACKGROUND;
+document.body.appendChild(canvas);
+const g = canvas.getContext('2d');
+g.fillStyle = BACKGROUND;
+g.fillRect(0, 0, W, H);
+ORDER.forEach((name, i) => {
+  arm.count = 0;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${cw}" height="${ch}" viewBox="0 0 344 384">${DEFS}` +
+    `<g transform="translate(172,364) scale(0.93)">${POSES[name]()}</g></svg>`;
+  const img = new Image();
+  img.onload = () => g.drawImage(img, i % 4 * cw, Math.floor(i / 4) * ch);
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+{
+  "description": "Puts the pet on the screen when a chat starts, if it is not there already.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/windows/plushling.exe",
+            "args": ["start"],
+            "async": true
+          }
+        ]
+      }
+    ]
+  }
+}

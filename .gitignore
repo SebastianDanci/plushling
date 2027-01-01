@@ -1,0 +1,5 @@
+/target
+/dist
+
+# Pets are shared as files of their own, not in this repository.
+*.pet

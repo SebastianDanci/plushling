@@ -1,0 +1,298 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Sprig</title>
+<style>
+  html, body { margin: 0; padding: 0; overflow: hidden; }
+</style>
+</head>
+<body>
+<script>
+'use strict';
+// Sprig: a small, shy, round robot with a seedling growing out of its head.
+// x = 0 is the middle of a pose's box, y = 0 the floor, up is negative.
+
+const BACKGROUND = '#FF00FF';
+
+const C = {
+  edge: '#3b4766', line: '#53607f', ink: '#1c2338', glow: '#8ff4ee',
+  leaf: '#6cc24a', vein: '#3f8a2f', soil: '#6b4a34'
+};
+
+const DEFS = `
+<defs>
+  <radialGradient id="shell" cx="0.38" cy="0.28" r="0.85">
+    <stop offset="0" stop-color="#ffffff"/>
+    <stop offset="0.52" stop-color="#dfe8f1"/>
+    <stop offset="1" stop-color="#a4b4cc"/>
+  </radialGradient>
+  <radialGradient id="accent" cx="0.40" cy="0.32" r="0.80">
+    <stop offset="0" stop-color="#ffd0a0"/>
+    <stop offset="0.6" stop-color="#f6a565"/>
+    <stop offset="1" stop-color="#d97c45"/>
+  </radialGradient>
+  <linearGradient id="screen" x1="0" y1="0" x2="0.3" y2="1">
+    <stop offset="0" stop-color="#36425f"/>
+    <stop offset="1" stop-color="#1c2338"/>
+  </linearGradient>
+  <linearGradient id="leaf" x1="0" y1="0" x2="0.5" y2="1">
+    <stop offset="0" stop-color="#a6e36a"/>
+    <stop offset="1" stop-color="#4fa83c"/>
+  </linearGradient>
+  <radialGradient id="cheek">
+    <stop offset="0" stop-color="#ff8c9c" stop-opacity="0.95"/>
+    <stop offset="0.6" stop-color="#ff8c9c" stop-opacity="0.6"/>
+    <stop offset="1" stop-color="#ff8c9c" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="shade">
+    <stop offset="0" stop-color="#34416a" stop-opacity="0.55"/>
+    <stop offset="1" stop-color="#34416a" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="lid" x1="0" y1="0" x2="0.4" y2="1">
+    <stop offset="0" stop-color="#6a6874"/>
+    <stop offset="1" stop-color="#45434d"/>
+  </linearGradient>
+</defs>`;
+
+// ---------- small helpers ----------
+const n = v => Math.round(v * 100) / 100;
+const path = (d, attrs) => `<path d="${d}" ${attrs}/>`;
+const stroke = (d, w, colour = C.ink) =>
+  path(d, `fill="none" stroke="${colour}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"`);
+const circle = (x, y, r) => `M${x - r},${y}a${r},${r} 0 1,0 ${2 * r},0a${r},${r} 0 1,0 ${-2 * r},0Z`;
+const rbox = (x, y, w, h, r) =>
+  `M${x + r},${y}h${w - 2 * r}a${r},${r} 0 0 1 ${r},${r}v${h - 2 * r}a${r},${r} 0 0 1 ${-r},${r}h${2 * r - w}a${r},${r} 0 0 1 ${-r},${-r}v${2 * r - h}a${r},${r} 0 0 1 ${r},${-r}Z`;
+
+// A part: d = outline shape, art = how it is painted. transform applies to both.
+const part = (d, art, transform = '') => ({ d, art, transform });
+const group = (parts, transform) => parts.map(p => ({ ...p, transform: transform + ' ' + p.transform }));
+
+// ---------- the seedling (head coordinates, origin = centre of the head) ----------
+// A leaf that starts at (0,0) and points to the right.
+const LEAF = 'M0,0C8,-24 40,-30 60,-10C48,14 16,20 0,0Z';
+function leaf(x, y, angle, size = 1, flip = 1) {
+  const art =
+    path(LEAF, `fill="url(#leaf)" stroke="${C.vein}" stroke-width="2"`) +
+    stroke('M4,-1Q26,-8 48,-9', 2.6, C.vein);
+  return part(LEAF, art, `translate(${x},${y}) scale(${flip},1) rotate(${angle}) scale(${size})`);
+}
+function stem(d) {                                   // d = a centre line
+  const outline = part('M0,0', stroke(d, 13, C.edge) + stroke(d, 7, '#5aae3e'));
+  return outline;
+}
+const PLANTS = {
+  calm:  () => [stem('M0,-72Q-6,-90 3,-108'), leaf(2, -106, -20, 0.9), leaf(1, -103, -28, 0.78, -1)],
+  perk:  () => [stem('M0,-72Q-3,-94 0,-114'), leaf(1, -112, -40, 0.95), leaf(-1, -112, -40, 0.95, -1)],
+  droop: () => [stem('M0,-74Q-2,-118 40,-102'), leaf(38, -103, 58, 0.95), leaf(37, -103, -2, 0.8)],
+  bloom: () => {
+    const petals = [0, 72, 144, 216, 288].map(a => {
+      const r = (a - 90) * Math.PI / 180;
+      return part(circle(n(Math.cos(r) * 14), n(-122 + Math.sin(r) * 14), 12),
+        path(circle(n(Math.cos(r) * 14), n(-122 + Math.sin(r) * 14), 12), `fill="#fff3a8" stroke="#d9a72e" stroke-width="2"`));
+    });
+    return [stem('M0,-72Q-4,-94 0,-118'), leaf(-1, -94, -22, 0.8), leaf(-1, -94, -22, 0.8, -1),
+      ...petals, part(circle(0, -122, 10), path(circle(0, -122, 10), `fill="url(#accent)" stroke="#b96a2c" stroke-width="2"`))];
+  }
+};
+// the little pot hole the stem comes out of
+function hatch() {
+  const d = 'M-22,-70Q-20,-83 0,-83Q20,-83 22,-70Q0,-63 -22,-70Z';
+  return part(d, path(d, `fill="url(#accent)" stroke="${C.edge}" stroke-width="2.4"`) +
+    `<ellipse cx="0" cy="-77" rx="11" ry="3.6" fill="${C.soil}"/>`);
+}
+
+// ---------- head ----------
+const HEAD = 'M0,-74C62,-74 90,-48 90,2C90,52 62,74 0,74C-62,74 -90,52 -90,2C-90,-48 -62,-74 0,-74Z';
+const SCREEN = rbox(-70, -40, 140, 90, 38);
+
+function bolt(s) {
+  const d = rbox(s * 90 - 12, -18, 24, 44, 11);
+  return part(d, path(d, `fill="url(#accent)" stroke="${C.edge}" stroke-width="2.4"`));
+}
+
+function eye(x, y, kind, look) {
+  const [lx, ly] = look;
+  const s = Math.sign(x);
+  const ex = x + lx, ey = y + ly;
+  if (kind === 'blink') return stroke(`M${x - 13},${y + 2}Q${x},${y + 11} ${x + 13},${y + 2}`, 6, C.glow);
+  if (kind === 'joy')   return stroke(`M${x - 14},${y + 7}Q${x},${y - 14} ${x + 14},${y + 7}`, 7.5, C.glow);
+  if (kind === 'low')   return path(`M${ex - 13},${ey - 2}L${ex + 13},${ey - 2}C${ex + 13},${ey + 19} ${ex - 13},${ey + 19} ${ex - 13},${ey - 2}Z`, `fill="${C.glow}"`) +
+                               `<circle cx="${ex - 4}" cy="${ey + 4}" r="3.4" fill="#fff"/>`;
+  if (kind === 'sad')   return path(`M${ex - s * 13},${ey - 8}C${ex - s * 14},${ey + 17} ${ex + s * 13},${ey + 18} ${ex + s * 13},${ey + 3}Z`, `fill="${C.glow}"`) +
+                               `<circle cx="${ex - 3}" cy="${ey + 5}" r="3.2" fill="#fff"/>`;
+  return `<ellipse cx="${ex}" cy="${ey}" rx="13" ry="16" fill="${C.glow}"/>` +
+         `<circle cx="${ex - 4 + lx * 0.4}" cy="${ey - 6 + ly * 0.4}" r="5" fill="#fff"/>` +
+         `<circle cx="${ex + 5}" cy="${ey + 6}" r="2.2" fill="#fff"/>`;
+}
+
+const glowFill = `fill="${C.glow}" stroke="${C.glow}" stroke-width="2" stroke-linejoin="round"`;
+const MOUTHS = {
+  calm:  () => stroke('M-8,29Q0,35 8,29', 4, C.glow),
+  open:  () => path('M-11,27Q0,29 11,27C10,39 5,42 0,42C-5,42 -10,39 -11,27Z', glowFill),
+  big:   () => path('M-17,24Q0,28 17,24C16,40 8,46 0,46C-8,46 -16,40 -17,24Z', glowFill),
+  oh:    () => `<ellipse cx="0" cy="33" rx="5" ry="6" fill="none" stroke="${C.glow}" stroke-width="3.6"/>`,
+  sad:   () => stroke('M-10,37Q0,27 10,37', 4, C.glow),
+  focus: () => stroke('M-7,33L7,33', 4, C.glow)
+};
+
+function head(f) {
+  const [fx, fy] = f.faceShift || [0, 0];
+  const art =
+    path(HEAD, `fill="url(#shell)" stroke="${C.line}" stroke-width="2.4"`) +
+    `<ellipse cx="-42" cy="-55" rx="24" ry="9" fill="#fff" transform="rotate(-22 -42 -55)"/>` +
+    path(SCREEN, `fill="url(#screen)" stroke="${C.edge}" stroke-width="5"`) +
+    stroke('M-56,-20Q-48,-32 -32,-33', 4, '#6f7f9f') +
+    `<g transform="translate(${fx},${fy})">` +
+      `<ellipse cx="-49" cy="27" rx="17" ry="11" fill="url(#cheek)"/>` +
+      `<ellipse cx="49" cy="27" rx="17" ry="11" fill="url(#cheek)"/>` +
+      (f.shy ? [-1, 1].map(s => [-7, 0, 7].map(k => stroke(`M${s * 49 + k + 3},23L${s * 49 + k - 2},31`, 2.4, '#ffc2cc')).join('')).join('') : '') +
+      eye(-31, 5, f.eyes, f.look || [0, 0]) +
+      eye(31, 5, f.eyes, f.look || [0, 0]) +
+      (f.brows ? stroke('M-44,-15Q-34,-17 -22,-23', 4, C.glow) + stroke('M44,-15Q34,-17 22,-23', 4, C.glow) : '') +
+      MOUTHS[f.mouth]() +
+    `</g>`;
+  return part(HEAD, art);
+}
+
+// ---------- body ----------
+const BODY = 'M0,-116C34,-116 54,-90 54,-54C54,-24 36,-14 0,-14C-36,-14 -54,-24 -54,-54C-54,-90 -34,-116 0,-116Z';
+function body(shadowY) {
+  const art =
+    `<clipPath id="clipB"><path d="${BODY}"/></clipPath>` +
+    path(BODY, `fill="url(#shell)" stroke="${C.line}" stroke-width="2.2"`) +
+    stroke('M-46,-36Q0,-24 46,-36', 2.6, '#8796b3') +
+    path(circle(0, -58, 13), `fill="url(#accent)" stroke="${C.edge}" stroke-width="2.4"`) +
+    `<circle cx="-4" cy="-62" r="3.6" fill="#fff"/>` +
+    `<g clip-path="url(#clipB)"><ellipse cx="0" cy="${shadowY}" rx="74" ry="28" fill="url(#shade)"/></g>`;
+  return part(BODY, art);
+}
+
+function foot(s) {
+  const d = rbox(s * 30 - 24, -26, 48, 30, 15);
+  return part(d, path(d, `fill="url(#accent)" stroke="${C.edge}" stroke-width="2.4"`));
+}
+
+// Arm: a bendy tube from the shoulder to a round mitten.
+function arm(spine) {
+  const [a, b, c, d] = spine;
+  const line = `M${a}C${b} ${c} ${d}`;
+  const hand = circle(d[0], d[1], 17);
+  return [
+    part('M0,0', stroke(line, 19, C.edge) + stroke(line, 12, '#b9c6da')),
+    part(hand, path(hand, `fill="url(#shell)" stroke="${C.edge}" stroke-width="3"`))
+  ];
+}
+
+// shy: the two mittens held together in front of the tummy
+const shyArm = s => arm([[s * 45, -86], [s * 66, -66], [s * 46, -40], [s * 16, -42]]);
+const sideArm = s => arm([[s * 45, -86], [s * 66, -80], [s * 72, -62], [s * 70, -46]]);
+
+// ---------- laptop ----------
+function laptop() {
+  const base = 'M-56,-14L56,-14Q64,-14 64,-7Q64,2 54,2L-54,2Q-64,2 -64,-7Q-64,-14 -56,-14Z';
+  const lid  = 'M-43,-70L43,-70Q50,-70 51,-63L54,-18Q55,-9 46,-9L-46,-9Q-55,-9 -54,-18L-51,-63Q-50,-70 -43,-70Z';
+  return [
+    part(base, path(base, `fill="#34323b" stroke="#232128" stroke-width="2"`)),
+    part(lid,
+      path(lid, `fill="url(#lid)" stroke="#2a2831" stroke-width="3"`) +
+      stroke('M-43,-64L42,-64', 2.5, '#8d8b99') +
+      path('M-10,-34C-10,-50 6,-52 12,-50C12,-38 4,-30 -10,-34Z', `fill="#8fd060"`))
+  ];
+}
+
+// ---------- assembling a pose ----------
+function render(parts) {
+  const under = parts.map(p =>
+    `<g transform="${p.transform}">` +
+    path(p.d, `fill="${C.edge}" stroke="${C.edge}" stroke-width="8.5" stroke-linejoin="round"`) + `</g>`).join('');
+  const over = parts.map(p => `<g transform="${p.transform}">${p.art}</g>`).join('');
+  return under + over;
+}
+
+function pose(o) {
+  const hx = o.headX || 0, hy = o.headY ?? -174, tilt = o.tilt || 0;
+  const headT = `translate(${hx},${hy}) rotate(${tilt})`;
+  const top = group([...PLANTS[o.plant](), hatch()], headT);
+  const skull = group([bolt(-1), bolt(1), head(o.face)], headT);
+
+  let trunk = [foot(-1), foot(1), body(o.shadowY ?? -108)];
+  if (o.squash) trunk = group(trunk, o.squash);
+  // each group gets its own outline, so that front things stand out from what is behind
+  const crown = o.plant === 'droop' ? [...skull, ...top] : [...top, ...skull];
+  return render([...(o.behind || []), ...trunk]) + render(crown) +
+         (o.front ? render(o.front) : '');
+}
+
+// rest and blink: nothing going on. wave: hello. ask: needs an answer.
+// cheer: finished. sad: a problem. workA/workB: in turns, only the arms move.
+const POSES = {
+  rest: () => pose({
+    plant: 'calm', face: { eyes: 'open', mouth: 'calm', look: [-4, 2], shy: true },
+    front: [...shyArm(-1), ...shyArm(1)]
+  }),
+  blink: () => pose({
+    plant: 'calm', face: { eyes: 'blink', mouth: 'calm', look: [-4, 2], shy: true },
+    front: [...shyArm(-1), ...shyArm(1)]
+  }),
+  wave: () => pose({
+    plant: 'perk', tilt: -5, face: { eyes: 'open', mouth: 'open' },
+    front: [...shyArm(-1), ...arm([[45, -88], [92, -74], [116, -104], [112, -146]])]
+  }),
+  ask: () => pose({
+    plant: 'calm', tilt: 11, headX: 4,
+    face: { eyes: 'open', mouth: 'oh', look: [3, -5], faceShift: [2, -4] },
+    behind: [...sideArm(-1)],
+    front: [...arm([[46, -76], [42, -80], [36, -90], [30, -101]])]
+  }),
+  cheer: () => pose({
+    plant: 'bloom', headY: -178, face: { eyes: 'joy', mouth: 'big' },
+    behind: [
+      ...arm([[-45, -88], [-100, -70], [-126, -110], [-116, -168]]),
+      ...arm([[45, -88], [100, -70], [126, -110], [116, -168]])
+    ]
+  }),
+  sad: () => pose({
+    plant: 'droop', headY: -151, tilt: -7, shadowY: -96, squash: 'scale(1.08,0.88)',
+    face: { eyes: 'sad', mouth: 'sad', brows: true, look: [0, 3], faceShift: [0, 5] },
+    behind: [
+      ...arm([[-45, -74], [-72, -58], [-80, -36], [-76, -16]]),
+      ...arm([[45, -74], [72, -58], [80, -36], [76, -16]])
+    ]
+  }),
+  workA: () => work(true),
+  workB: () => work(false)
+};
+
+function work(leftDown) {
+  const down = s => arm([[s * 45, -84], [s * 80, -76], [s * 90, -44], [s * 70, -20]]);
+  const up   = s => arm([[s * 45, -86], [s * 74, -62], [s * 98, -60], [s * 90, -86]]);
+  const L = leftDown ? down(-1) : up(-1), R = leftDown ? up(1) : down(1);
+  return pose({
+    plant: 'calm', headY: -170, shadowY: -104,
+    face: { eyes: 'low', mouth: 'focus', look: [0, 3], faceShift: [0, 5] },
+    front: [...laptop(), ...L, ...R]
+  });
+}
+
+// ---------- the sheet ----------
+const ORDER = ['rest', 'blink', 'wave', 'ask', 'cheer', 'sad', 'workA', 'workB'];
+const W = 2752, H = 1536, cw = W / 4, ch = H / 2;
+const canvas = document.createElement('canvas');
+canvas.width = W; canvas.height = H;
+canvas.style.cssText = 'display:block;width:1376px;height:768px';
+document.documentElement.style.background = BACKGROUND;
+document.body.appendChild(canvas);
+const g = canvas.getContext('2d');
+g.fillStyle = BACKGROUND;
+g.fillRect(0, 0, W, H);
+ORDER.forEach((name, i) => {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${cw}" height="${ch}" viewBox="0 0 344 384">${DEFS}` +
+    `<g transform="translate(172,364) scale(0.93)">${POSES[name]()}</g></svg>`;
+  const img = new Image();
+  img.onload = () => g.drawImage(img, i % 4 * cw, Math.floor(i / 4) * ch);
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+});
+</script>
+</body>
+</html>
